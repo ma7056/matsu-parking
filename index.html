@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>馬祖球友臨停登記與退車助手</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts: Inter 與 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+            mono: ['"Inter"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+          },
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              600: '#1d4ed8',
+              700: '#1e40af',
+              800: '#1e3a8a',
+              900: '#0f2757'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: "Inter", "Noto Sans TC", sans-serif;
+      background: linear-gradient(180deg, #f0f5fb 0%, #f8fafc 45%, #eef2f6 100%);
+      min-height: 100vh;
+    }
+    /* 讓按鈕在手機觸控時更有回饋感 */
+    .tap-bounce:active {
+      transform: scale(0.97);
+    }
+    /* Toast 動畫 */
+    @keyframes slideUpFade {
+      from {
+        opacity: 0;
+        transform: translate(-50%, 16px);
+      }
+      to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+    }
+    .toast-enter {
+      animation: slideUpFade 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased pb-16">
+  <!-- 主容器：手機滿版、桌面置中卡片感 -->
+  <div class="w-full max-w-2xl mx-auto px-4 pt-4 sm:pt-6">
+
+    <!-- 1. 頂部標題與狀態列 -->
+    <header class="bg-gradient-to-br from-brand-900 via-brand-800 to-blue-700 text-white rounded-3xl p-5 sm:p-6 shadow-xl shadow-blue-900/15 mb-5">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 mb-2.5">
+            <div class="inline-flex items-center gap-1.5 bg-white/15 backdrop-blur-sm text-blue-100 text-xs font-semibold px-3 py-1 rounded-full">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+              </svg>
+              <span id="todayDateLabel">載入日期中...</span>
+            </div>
+            <!-- 雲端連線狀態燈號 -->
+            <div id="syncBadge" class="inline-flex items-center gap-1.5 bg-white/10 backdrop-blur-sm text-blue-100 text-[11px] font-semibold px-2.5 py-1 rounded-full border border-white/15">
+              <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="syncText">連線雲端中...</span>
+            </div>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-black tracking-tight leading-snug">
+            馬祖球友臨停登記與退車助手
+          </h1>
+          <p class="text-xs sm:text-sm text-blue-100/90 mt-1">
+            打球前登記車牌末四碼，所有球友即時同步，22:00 前一鍵複製並開啟繳費頁
+          </p>
+        </div>
+        <!-- 簡易運動圖示 -->
+        <div class="shrink-0 w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-300/30 flex items-center justify-center">
+          <svg class="w-6 h-6 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        </div>
+      </div>
+
+      <!-- 倒數計時器區塊 -->
+      <div id="countdownBanner" class="mt-5 rounded-2xl p-3.5 sm:p-4 bg-white/10 border border-white/15 transition-colors duration-300">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="countdownDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <span id="countdownLabel" class="text-xs sm:text-sm font-semibold text-blue-50">
+              距離 21:50 提醒 / 22:00 免費截止
+            </span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <div class="text-right">
+              <div class="text-[11px] text-blue-100/80 leading-none mb-0.5">21:50 提醒</div>
+              <div id="timer2150" class="font-mono text-lg sm:text-xl font-extrabold tracking-wider">--:--:--</div>
+            </div>
+            <div class="text-white/30 font-light text-lg">/</div>
+            <div class="text-right">
+              <div class="text-[11px] text-blue-100/80 leading-none mb-0.5">22:00 截止</div>
+              <div id="timer2200" class="font-mono text-lg sm:text-xl font-extrabold tracking-wider">--:--:--</div>
+            </div>
+          </div>
+        </div>
+        <p id="countdownSubText" class="text-[11px] text-blue-100/85 mt-1.5 hidden"></p>
+      </div>
+
+      <!-- 統計摘要卡片 -->
+      <div class="grid grid-cols-3 gap-2.5 sm:gap-3 mt-4">
+        <div class="bg-white/12 backdrop-blur-sm rounded-2xl p-3 text-center border border-white/10">
+          <div class="text-[11px] sm:text-xs text-blue-100 font-medium">今日登記</div>
+          <div id="statTotal" class="text-2xl sm:text-3xl font-extrabold mt-0.5 font-mono">0</div>
+        </div>
+        <div class="bg-amber-400/20 backdrop-blur-sm rounded-2xl p-3 text-center border border-amber-300/30">
+          <div class="text-[11px] sm:text-xs text-amber-100 font-medium">待退車</div>
+          <div id="statPending" class="text-2xl sm:text-3xl font-extrabold mt-0.5 font-mono text-amber-200">0</div>
+        </div>
+        <div class="bg-emerald-400/20 backdrop-blur-sm rounded-2xl p-3 text-center border border-emerald-300/30">
+          <div class="text-[11px] sm:text-xs text-emerald-100 font-medium">已完成</div>
+          <div id="statDone" class="text-2xl sm:text-3xl font-extrabold mt-0.5 font-mono text-emerald-200">0</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. 新增球友登記表單 -->
+    <section class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 mb-5">
+      <h2 class="text-base font-bold text-slate-800 flex items-center gap-2 mb-3.5">
+        <span class="w-1.5 h-5 bg-emerald-500 rounded-full"></span>
+        新增今日停車球友
+      </h2>
+
+      <form id="registerForm" class="space-y-3" novalidate>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <!-- 球友暱稱 -->
+          <div class="sm:col-span-6">
+            <label for="nicknameInput" class="block text-xs font-semibold text-slate-600 mb-1.5">
+              球友暱稱
+            </label>
+            <input
+              type="text"
+              id="nicknameInput"
+              maxlength="20"
+              placeholder="例如：阿明、小華"
+              class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 text-slate-900 text-base placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:bg-white transition"
+            />
+          </div>
+
+          <!-- 車牌末四碼 -->
+          <div class="sm:col-span-6">
+            <label for="plateInput" class="block text-xs font-semibold text-slate-600 mb-1.5">
+              車牌末四碼（限 4 位數字）
+            </label>
+            <input
+              type="text"
+              id="plateInput"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="4"
+              placeholder="例如：1234"
+              class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 text-slate-900 text-base font-mono font-bold tracking-[0.25em] placeholder:tracking-normal placeholder:font-normal placeholder:font-sans placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:bg-white transition"
+            />
+          </div>
+        </div>
+
+        <!-- 表單錯誤訊息 -->
+        <p id="formError" class="text-xs font-semibold text-rose-600 hidden flex items-center gap-1 pt-0.5">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+          <span id="formErrorText"></span>
+        </p>
+
+        <!-- 加入按鈕 -->
+        <button
+          type="submit"
+          id="submitBtn"
+          class="tap-bounce w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white font-bold text-base shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition cursor-pointer"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
+          </svg>
+          加入今日清單
+        </button>
+      </form>
+    </section>
+
+    <!-- 3. 今日退車清單 -->
+    <section class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 mb-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-1.5 h-5 bg-brand-700 rounded-full"></span>
+          今日退車清單
+        </h2>
+
+        <!-- 篩選頁籤 -->
+        <div class="inline-flex bg-slate-100 p-1 rounded-2xl self-start sm:self-auto" role="tablist" aria-label="篩選退車狀態">
+          <button type="button" data-filter="all" class="filter-tab px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer bg-white text-brand-800 shadow-sm">
+            全部 (<span id="tabCountAll">0</span>)
+          </button>
+          <button type="button" data-filter="pending" class="filter-tab px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer text-slate-500 hover:text-slate-700">
+            待退車 (<span id="tabCountPending">0</span>)
+          </button>
+          <button type="button" data-filter="done" class="filter-tab px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer text-slate-500 hover:text-slate-700">
+            已退車 (<span id="tabCountDone">0</span>)
+          </button>
+        </div>
+      </div>
+
+      <!-- 清單容器 -->
+      <div id="parkingList" class="space-y-3"></div>
+
+      <!-- 空狀態 -->
+      <div id="emptyState" class="hidden py-10 text-center">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-100 flex items-center justify-center mb-3 text-slate-400">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+          </svg>
+        </div>
+        <p id="emptyStateText" class="text-sm font-semibold text-slate-500">目前還沒有登記的球友喔</p>
+        <p class="text-xs text-slate-400 mt-1">在上方輸入暱稱與車牌末四碼即可快速加入</p>
+      </div>
+    </section>
+
+    <!-- 4. 貼心說明區塊與清空按鈕 -->
+    <section class="bg-white/90 rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-3">
+      <!-- 可收合說明 -->
+      <details class="group">
+        <summary class="flex items-center justify-between cursor-pointer list-none select-none py-1 text-sm font-bold text-slate-700 hover:text-brand-700 transition">
+          <span class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-brand-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            為什麼需要點一下貼上？
+          </span>
+          <svg class="w-4 h-4 text-slate-400 transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
+          </svg>
+        </summary>
+        <div class="mt-2.5 pt-2.5 border-t border-slate-100 text-xs sm:text-sm text-slate-600 leading-relaxed">
+          因為瀏覽器安全性限制，無法直接跨網域填入政府網站欄位；點擊「手動退車」已為您自動複製末四碼並開啟網頁，只要貼上並確認照片即可完成。
+        </div>
+      </details>
+
+      <!-- 一鍵清空按鈕 -->
+      <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+        <span class="text-[11px] text-slate-400">資料已串接 Firebase 雲端即時同步（依當日日期自動隔離）</span>
+        <button
+          type="button"
+          id="clearAllBtn"
+          class="tap-bounce inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-3 py-2 rounded-xl transition cursor-pointer shrink-0"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+          </svg>
+          一鍵清空今日清單
+        </button>
+      </div>
+    </section>
+
+    <footer class="text-center text-[11px] text-slate-400 mt-6">
+      馬祖球友臨停小助手 · 連江縣公用停車場線上繳費快速入口
+    </footer>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div id="toastContainer" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none hidden">
+    <div id="toastBox" class="toast-enter bg-slate-900 text-white text-sm font-medium px-4 py-3.5 rounded-2xl shadow-2xl flex items-start gap-2.5 border border-white/10">
+      <svg id="toastIcon" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+      </svg>
+      <span id="toastMessage" class="leading-snug"></span>
+    </div>
+  </div>
+
+  <!-- 自訂確認視窗 Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl">
+      <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-3">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+        </svg>
+      </div>
+      <h3 id="confirmTitle" class="text-lg font-bold text-slate-900">確定要清空今日清單嗎？</h3>
+      <p id="confirmDesc" class="text-sm text-slate-500 mt-1.5 leading-relaxed">
+        清空後將移除雲端今日所有已登記的球友資料，此動作無法復原。
+      </p>
+      <div class="grid grid-cols-2 gap-3 mt-5">
+        <button type="button" id="confirmCancelBtn" class="tap-bounce py-2.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition cursor-pointer">
+          取消
+        </button>
+        <button type="button" id="confirmOkBtn" class="tap-bounce py-2.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition cursor-pointer">
+          確定清空
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Modular SDK (v10) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      query,
+      where,
+      onSnapshot,
+      addDoc,
+      updateDoc,
+      deleteDoc,
+      doc,
+      writeBatch
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // =========================
+    // 你的 Firebase 設定
+    // =========================
+    const firebaseConfig = {
+      apiKey: "AIzaSyBaJIV5xskiH2QwRApNZ00wXCSGHaE3fDo",
+      authDomain: "matsu-parking-6ed22.firebaseapp.com",
+      projectId: "matsu-parking-6ed22",
+      storageBucket: "matsu-parking-6ed22.firebasestorage.app",
+      messagingSenderId: "484507408673",
+      appId: "1:484507408673:web:932133837f5dd1d6394660",
+      measurementId: "G-75K6KCP1K8"
+    };
+
+    // 初始化 Firebase 與 Firestore
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const COLLECTION_NAME = "parking_records";
+
+    // =========================
+    // 常數與日期
+    // =========================
+    const PARKING_PAY_URL = "https://parking.matsu.gov.tw/pay-temporary-parking";
+
+    function getTodayKey() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function getFormattedDate() {
+      const now = new Date();
+      const weekDays = ["日", "一", "二", "三", "四", "五", "六"];
+      return `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日（週${weekDays[now.getDay()]}）`;
+    }
+
+    const TODAY_KEY = getTodayKey();
+
+    // 應用程式狀態
+    let items = [];
+    let currentFilter = "all"; // 'all' | 'pending' | 'done'
+    let toastTimer = null;
+    let pendingConfirmAction = null;
+
+    // DOM 元素參考
+    const todayDateLabel = document.getElementById("todayDateLabel");
+    const syncDot = document.getElementById("syncDot");
+    const syncText = document.getElementById("syncText");
+
+    const countdownBanner = document.getElementById("countdownBanner");
+    const countdownDot = document.getElementById("countdownDot");
+    const countdownLabel = document.getElementById("countdownLabel");
+    const countdownSubText = document.getElementById("countdownSubText");
+    const timer2150 = document.getElementById("timer2150");
+    const timer2200 = document.getElementById("timer2200");
+
+    const statTotal = document.getElementById("statTotal");
+    const statPending = document.getElementById("statPending");
+    const statDone = document.getElementById("statDone");
+
+    const tabCountAll = document.getElementById("tabCountAll");
+    const tabCountPending = document.getElementById("tabCountPending");
+    const tabCountDone = document.getElementById("tabCountDone");
+
+    const registerForm = document.getElementById("registerForm");
+    const nicknameInput = document.getElementById("nicknameInput");
+    const plateInput = document.getElementById("plateInput");
+    const submitBtn = document.getElementById("submitBtn");
+    const formError = document.getElementById("formError");
+    const formErrorText = document.getElementById("formErrorText");
+
+    const parkingList = document.getElementById("parkingList");
+    const emptyState = document.getElementById("emptyState");
+    const emptyStateText = document.getElementById("emptyStateText");
+    const filterTabs = document.querySelectorAll(".filter-tab");
+    const clearAllBtn = document.getElementById("clearAllBtn");
+
+    const toastContainer = document.getElementById("toastContainer");
+    const toastMessage = document.getElementById("toastMessage");
+
+    const confirmModal = document.getElementById("confirmModal");
+    const confirmTitle = document.getElementById("confirmTitle");
+    const confirmDesc = document.getElementById("confirmDesc");
+    const confirmCancelBtn = document.getElementById("confirmCancelBtn");
+    const confirmOkBtn = document.getElementById("confirmOkBtn");
+
+    function setSyncStatus(status, text) {
+      syncDot.className = "w-2 h-2 rounded-full ";
+      if (status === "online") {
+        syncDot.className += "bg-emerald-400";
+      } else if (status === "error") {
+        syncDot.className += "bg-rose-400";
+      } else {
+        syncDot.className += "bg-amber-400 animate-pulse";
+      }
+      syncText.textContent = text;
+    }
+
+    // =========================
+    // 倒數計時器邏輯
+    // =========================
+    function formatDuration(ms) {
+      if (ms <= 0) return "00:00:00";
+      const totalSec = Math.floor(ms / 1000);
+      const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+      const s = String(totalSec % 60).padStart(2, "0");
+      return `${h}:${m}:${s}`;
+    }
+
+    function updateCountdown() {
+      const now = new Date();
+      const target2150 = new Date(now);
+      target2150.setHours(21, 50, 0, 0);
+
+      const target2200 = new Date(now);
+      target2200.setHours(22, 0, 0, 0);
+
+      const diff2150 = target2150 - now;
+      const diff2200 = target2200 - now;
+
+      timer2150.textContent = diff2150 > 0 ? formatDuration(diff2150) : "已到時";
+      timer2200.textContent = diff2200 > 0 ? formatDuration(diff2200) : "已截止";
+
+      countdownBanner.className = "mt-5 rounded-2xl p-3.5 sm:p-4 border transition-colors duration-300 ";
+      countdownDot.className = "w-2.5 h-2.5 rounded-full shrink-0 ";
+
+      if (diff2200 <= 0) {
+        countdownBanner.className += "bg-rose-500/25 border-rose-300/40";
+        countdownDot.className += "bg-rose-300";
+        countdownLabel.textContent = "已超過今日 22:00 免費截止時間";
+        countdownSubText.textContent = "若車輛尚未離場，請儘速前往官方系統查詢繳費。";
+        countdownSubText.classList.remove("hidden");
+      } else if (diff2200 <= 10 * 60 * 1000) {
+        countdownBanner.className += "bg-rose-500/30 border-rose-300/50";
+        countdownDot.className += "bg-rose-300 animate-ping";
+        countdownLabel.textContent = "緊急提醒：即將於 22:00 截止！";
+        countdownSubText.textContent = "請立即為所有「待退車」球友點擊手動退車。";
+        countdownSubText.classList.remove("hidden");
+      } else if (diff2200 <= 30 * 60 * 1000) {
+        countdownBanner.className += "bg-amber-400/25 border-amber-300/40";
+        countdownDot.className += "bg-amber-300 animate-pulse";
+        countdownLabel.textContent = "注意：距離 22:00 免費截止不到 30 分鐘";
+        countdownSubText.textContent = "建議可先確認今日待退車名單是否都已登記完成。";
+        countdownSubText.classList.remove("hidden");
+      } else {
+        countdownBanner.className += "bg-white/10 border-white/15";
+        countdownDot.className += "bg-emerald-400 animate-pulse";
+        countdownLabel.textContent = "距離 21:50 自動退車提醒 / 22:00 免費截止";
+        countdownSubText.classList.add("hidden");
+      }
+    }
+
+    // =========================
+    // Toast 提示與剪貼簿複製
+    // =========================
+    function showToast(msg) {
+      toastMessage.textContent = msg;
+      toastContainer.classList.remove("hidden");
+      const box = document.getElementById("toastBox");
+      box.classList.remove("toast-enter");
+      void box.offsetWidth;
+      box.classList.add("toast-enter");
+
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastContainer.classList.add("hidden");
+      }, 4200);
+    }
+
+    function fallbackCopy(text) {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        textarea.style.top = "0";
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        return ok;
+      } catch (err) {
+        console.warn("備用複製失敗：", err);
+        return false;
+      }
+    }
+
+    function copyToClipboard(text) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        return navigator.clipboard.writeText(text).catch(() => {
+          fallbackCopy(text);
+        });
+      }
+      return Promise.resolve(fallbackCopy(text));
+    }
+
+    // =========================
+    // 自訂 Confirm Modal
+    // =========================
+    function openConfirmModal(title, desc, onConfirm) {
+      confirmTitle.textContent = title;
+      confirmDesc.textContent = desc;
+      pendingConfirmAction = onConfirm;
+      confirmModal.classList.remove("hidden");
+    }
+
+    function closeConfirmModal() {
+      confirmModal.classList.add("hidden");
+      pendingConfirmAction = null;
+    }
+
+    confirmCancelBtn.addEventListener("click", closeConfirmModal);
+    confirmModal.addEventListener("click", (e) => {
+      if (e.target === confirmModal) closeConfirmModal();
+    });
+    confirmOkBtn.addEventListener("click", () => {
+      if (typeof pendingConfirmAction === "function") {
+        pendingConfirmAction();
+      }
+      closeConfirmModal();
+    });
+
+    // =========================
+    // 監聽 Firestore 當日資料（即時同步）
+    // =========================
+    const todayQuery = query(
+      collection(db, COLLECTION_NAME),
+      where("date", "==", TODAY_KEY)
+    );
+
+    onSnapshot(
+      todayQuery,
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...docSnap.data() });
+        });
+        // 依建立時間由新到舊排序
+        list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        items = list;
+        setSyncStatus("online", "即時雲端同步中");
+        render();
+      },
+      (error) => {
+        console.error("Firestore 同步錯誤：", error);
+        setSyncStatus("error", "連線失敗（請檢查規則）");
+        showToast("無法讀取雲端資料，請確認 Firebase Firestore 已啟用且處於測試模式。");
+      }
+    );
+
+    // =========================
+    // 表單驗證與新增至 Firestore
+    // =========================
+    function showFormError(msg) {
+      formErrorText.textContent = msg;
+      formError.classList.remove("hidden");
+    }
+
+    function hideFormError() {
+      formError.classList.add("hidden");
+    }
+
+    plateInput.addEventListener("input", () => {
+      const cleaned = plateInput.value.replace(/\D/g, "").slice(0, 4);
+      if (plateInput.value !== cleaned) {
+        plateInput.value = cleaned;
+      }
+      hideFormError();
+    });
+
+    nicknameInput.addEventListener("input", hideFormError);
+
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nickname = nicknameInput.value.trim();
+      const plate = plateInput.value.replace(/\D/g, "").trim();
+
+      if (!nickname) {
+        showFormError("請輸入球友暱稱");
+        nicknameInput.focus();
+        return;
+      }
+      if (plate.length !== 4) {
+        showFormError("車牌末四碼必須剛好為 4 位數字");
+        plateInput.focus();
+        return;
+      }
+
+      submitBtn.disabled = true;
+      try {
+        await addDoc(collection(db, COLLECTION_NAME), {
+          date: TODAY_KEY,
+          nickname,
+          plate,
+          status: "pending",
+          createdAt: new Date().toLocaleTimeString("zh-TW", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+          }),
+          timestamp: Date.now()
+        });
+
+        nicknameInput.value = "";
+        plateInput.value = "";
+        hideFormError();
+        showToast(`已將「${nickname}（${plate}）」同步至雲端清單！`);
+      } catch (err) {
+        console.error("新增失敗：", err);
+        showToast("新增失敗，請檢查網路或 Firebase 安全規則。");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // =========================
+    // 篩選頁籤切換
+    // =========================
+    filterTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        currentFilter = tab.dataset.filter;
+        filterTabs.forEach((t) => {
+          if (t.dataset.filter === currentFilter) {
+            t.classList.add("bg-white", "text-brand-800", "shadow-sm");
+            t.classList.remove("text-slate-500");
+          } else {
+            t.classList.remove("bg-white", "text-brand-800", "shadow-sm");
+            t.classList.add("text-slate-500");
+          }
+        });
+        render();
+      });
+    });
+
+    // =========================
+    // 一鍵清空今日雲端清單
+    // =========================
+    clearAllBtn.addEventListener("click", () => {
+      if (items.length === 0) {
+        showToast("今日清單目前已經是空的囉！");
+        return;
+      }
+      openConfirmModal(
+        "確定要清空今日清單嗎？",
+        `目前雲端共有 ${items.length} 筆球友登記資料，清空後所有手機的清單都會同步移除。`,
+        async () => {
+          try {
+            const batch = writeBatch(db);
+            items.forEach((item) => {
+              batch.delete(doc(db, COLLECTION_NAME, item.id));
+            });
+            await batch.commit();
+            showToast("已清空雲端今日所有登記資料。");
+          } catch (err) {
+            console.error("清空失敗：", err);
+            showToast("清空失敗，請稍後再試。");
+          }
+        }
+      );
+    });
+
+    // =========================
+    // 卡片操作事件
+    // =========================
+    parkingList.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+
+      const id = btn.dataset.id;
+      const action = btn.dataset.action;
+      const target = items.find((item) => item.id === id);
+      if (!target) return;
+
+      if (action === "manual-pay") {
+        copyToClipboard(target.plate).finally(() => {
+          showToast(`已複製車牌末四碼 [${target.plate}]！請在新開啟的繳費頁面直接貼上查詢。`);
+        });
+        window.open(PARKING_PAY_URL, "_blank", "noopener,noreferrer");
+      } else if (action === "toggle-status") {
+        const nextStatus = target.status === "done" ? "pending" : "done";
+        try {
+          await updateDoc(doc(db, COLLECTION_NAME, id), { status: nextStatus });
+          showToast(
+            nextStatus === "done"
+              ? `太棒了！已將「${target.nickname}」標記為已完成退車。`
+              : `已將「${target.nickname}」改回待退車狀態。`
+          );
+        } catch (err) {
+          console.error("更新狀態失敗：", err);
+          showToast("更新狀態失敗，請檢查網路連線。");
+        }
+      } else if (action === "delete") {
+        try {
+          await deleteDoc(doc(db, COLLECTION_NAME, id));
+          showToast(`已刪除「${target.nickname}（${target.plate}）」。`);
+        } catch (err) {
+          console.error("刪除失敗：", err);
+          showToast("刪除失敗，請檢查網路連線。");
+        }
+      }
+    });
+
+    // =========================
+    // HTML 跳脫防止 XSS
+    // =========================
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // =========================
+    // 畫面渲染
+    // =========================
+    function render() {
+      const total = items.length;
+      const doneCount = items.filter((i) => i.status === "done").length;
+      const pendingCount = total - doneCount;
+
+      statTotal.textContent = total;
+      statPending.textContent = pendingCount;
+      statDone.textContent = doneCount;
+
+      tabCountAll.textContent = total;
+      tabCountPending.textContent = pendingCount;
+      tabCountDone.textContent = doneCount;
+
+      const filtered = items.filter((item) => {
+        if (currentFilter === "pending") return item.status === "pending";
+        if (currentFilter === "done") return item.status === "done";
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        parkingList.innerHTML = "";
+        emptyState.classList.remove("hidden");
+        if (total === 0) {
+          emptyStateText.textContent = "目前還沒有登記的球友喔";
+        } else if (currentFilter === "pending") {
+          emptyStateText.textContent = "太讚了！目前沒有待退車的球友 🎉";
+        } else {
+          emptyStateText.textContent = "目前還沒有已完成的退車紀錄";
+        }
+        return;
+      }
+
+      emptyState.classList.add("hidden");
+
+      parkingList.innerHTML = filtered
+        .map((item) => {
+          const isDone = item.status === "done";
+          const cardStyle = isDone
+            ? "bg-emerald-50/60 border-emerald-200/80"
+            : "bg-slate-50/80 border-slate-200/90 hover:border-brand-600/40";
+          const badgeHtml = isDone
+            ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">
+                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+                 已完成退車
+               </span>`
+            : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                 <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                 待退車
+               </span>`;
+
+          return `
+            <article class="rounded-2xl border p-4 transition ${cardStyle}">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
+                    <h3 class="text-base font-bold text-slate-900 truncate ${isDone ? "line-through decoration-emerald-500/60 text-slate-600" : ""}">
+                      ${escapeHtml(item.nickname)}
+                    </h3>
+                    ${badgeHtml}
+                  </div>
+                  <div class="flex items-baseline gap-2.5 mt-1">
+                    <span class="font-mono text-3xl sm:text-4xl font-extrabold tracking-[0.12em] ${isDone ? "text-emerald-700" : "text-brand-900"}">
+                      ${escapeHtml(item.plate)}
+                    </span>
+                    <span class="text-[11px] text-slate-400 font-medium">${escapeHtml(item.createdAt || "")} 登記</span>
+                  </div>
+                </div>
+
+                <!-- 刪除按鈕 -->
+                <button
+                  type="button"
+                  data-action="delete"
+                  data-id="${escapeHtml(item.id)}"
+                  title="刪除此筆登記"
+                  aria-label="刪除 ${escapeHtml(item.nickname)}"
+                  class="tap-bounce shrink-0 p-2.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                >
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                  </svg>
+                </button>
+              </div>
+
+              <!-- 操作按鈕區 -->
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mt-4">
+                <!-- 手動退車主按鈕 -->
+                <button
+                  type="button"
+                  data-action="manual-pay"
+                  data-id="${escapeHtml(item.id)}"
+                  class="tap-bounce sm:col-span-7 py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm shadow-sm shadow-blue-700/20 flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                  </svg>
+                  手動退車（複製並開啟）
+                </button>
+
+                <!-- 狀態切換按鈕 -->
+                <button
+                  type="button"
+                  data-action="toggle-status"
+                  data-id="${escapeHtml(item.id)}"
+                  class="tap-bounce sm:col-span-5 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    isDone
+                      ? "bg-white border border-slate-300 text-slate-600 hover:bg-slate-100"
+                      : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/20"
+                  }"
+                >
+                  ${
+                    isDone
+                      ? `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>取消完成`
+                      : `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>標記已退車`
+                  }
+                </button>
+              </div>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    // 初始化
+    todayDateLabel.textContent = getFormattedDate();
+    render();
+    updateCountdown();
+    setInterval(updateCountdown, 1000);
+  </script>
+</body>
+</html>
