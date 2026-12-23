@@ -204,7 +204,17 @@
           <span class="w-1.5 h-5 bg-brand-700 rounded-full"></span>
           今日退車清單
         </h2>
-
+        <!-- 一鍵自動退車按鈕 -->
+      <button
+        type="button"
+        id="triggerAutoExitBtn"
+        class="tap-bounce w-full mb-4 py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition cursor-pointer"
+      >
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+        </svg>
+        立即幫大家自動退車（待退車清單）
+      </button>
         <!-- 篩選頁籤 -->
         <div class="inline-flex bg-slate-100 p-1 rounded-2xl self-start sm:self-auto" role="tablist" aria-label="篩選退車狀態">
           <button type="button" data-filter="all" class="filter-tab px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer bg-white text-brand-800 shadow-sm">
@@ -336,7 +346,47 @@
       appId: "1:484507408673:web:932133837f5dd1d6394660",
       measurementId: "G-75K6KCP1K8"
     };
+    // =========================
+    // 呼叫 Google Apps Script 觸發 GitHub Actions
+    // =========================
+    const GAS_TRIGGER_URL = "https://script.google.com/macros/s/AKfycbw-jwBYf2ihb2_utryHpKCeV6nwM3lNe2vdQv9FMjsqKxMhk_SYXFdcKKinHMm5G2Cx/exec";
+    const triggerAutoExitBtn = document.getElementById("triggerAutoExitBtn");
 
+    triggerAutoExitBtn.addEventListener("click", () => {
+      const pendingCount = items.filter((i) => i.status === "pending").length;
+      if (pendingCount === 0) {
+        showToast("目前沒有待退車的車輛喔！");
+        return;
+      }
+
+      openConfirmModal(
+        "確定要立即執行自動退車嗎？",
+        `系統將啟動雲端腳本，自動處理今日 ${pendingCount} 台「待退車」的車輛（約需 30～60 秒）。`,
+        async () => {
+          triggerAutoExitBtn.disabled = true;
+          triggerAutoExitBtn.textContent = "正在啟動自動退車腳本...";
+          try {
+            const resp = await fetch(GAS_TRIGGER_URL);
+            const result = await resp.json();
+            if (result.ok) {
+              showToast("🚀 已啟動自動退車！請稍候約 30～60 秒，清單會自動更新。");
+            } else {
+              showToast("啟動失敗：" + (result.message || "請稍後再試"));
+            }
+          } catch (err) {
+            console.error("觸發失敗：", err);
+            showToast("連線失敗，請檢查網路或 GAS 網址。");
+          } finally {
+            triggerAutoExitBtn.disabled = false;
+            triggerAutoExitBtn.innerHTML = `
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+              </svg>
+              立即幫大家自動退車（待退車清單）`;
+          }
+        }
+      );
+    });
     // 初始化 Firebase 與 Firestore
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
