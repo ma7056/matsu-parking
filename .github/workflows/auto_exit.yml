@@ -1,0 +1,28 @@
+name: 馬祖停車場自動退車
+
+on:
+  schedule:
+    # GitHub 使用 UTC 時間，台灣時間 21:55 = UTC 13:55
+    - cron: '55 13 * * *'
+  # 允許在 GitHub 網頁上手動按按鈕測試
+  workflow_dispatch:
+
+jobs:
+  run-auto-exit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下載專案程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安裝 Playwright 與瀏覽器
+        run: |
+          pip install playwright
+          playwright install chromium
+
+      - name: 執行自動退車腳本
+        run: python auto_exit.py
