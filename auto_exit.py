@@ -39,7 +39,7 @@ def get_today_pending_cars():
     return pending
 
 
-# 2. 更新 Firebase 狀態與備註（成功 / 需人工確認）
+# 2. 更新 Firebase 狀態與備註
 def update_car_status(doc_id, status, note=""):
     url = (
         f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents/"
@@ -60,18 +60,11 @@ def update_car_status(doc_id, status, note=""):
         print(f"  -> 更新 Firebase 失敗: {e}")
 
 
-# 3. 檢查是否有多台同尾號車輛
+# 3. 檢查是否有多台同尾號車輛（改為只檢查輪播右箭頭，不誤算網頁圖示）
 def has_multiple_cars(page):
-    # 檢查是否有超過 1 張車輛照片（可視實際網頁結構微調）
-    imgs = page.locator("img")
-    if imgs.count() > 1:
-        return True
-
-    # 檢查截圖中的輪播右箭頭「>」按鈕是否存在且可點擊
     next_arrow = page.locator('button:has-text(">"), button[aria-label*="next" i]').first
     if next_arrow.count() > 0 and next_arrow.is_visible() and next_arrow.is_enabled():
         return True
-
     return False
 
 
@@ -105,10 +98,10 @@ def main():
                 page.get_by_role("button", name="確認").click()
                 page.wait_for_timeout(2000)
 
-                # 步驟 B：檢查是否有照片
-                img_btn = page.locator("img").first
-                if img_btn.count() == 0:
-                    msg = "查無入場照片（可能已提早離場，或車號打錯請確認）"
+                # ★ 修正重點：最優先檢查是否出現「查無相關資訊」
+                page_text_after_search = page.inner_text("body")
+                if "查無相關資訊" in page_text_after_search:
+                    msg = "查無入場照片（可能車號打錯或已離場）"
                     print(f"  -> {msg}，跳過。")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
@@ -122,7 +115,15 @@ def main():
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
 
-                # 只有唯一一台車，點選照片
+                # 步驟 B：點選愛車照片（找出頁面中可點擊的車輛圖片區域）
+                img_btn = page.locator("img").first
+                if img_btn.count() == 0:
+                    msg = "查無入場照片（可能車號打錯或已離場）"
+                    print(f"  -> {msg}，跳過。")
+                    update_car_status(car["id"], "pending", msg)
+                    manual_alert_list.append(f"{name} ({plate}) - {msg}")
+                    continue
+
                 img_btn.click()
                 page.wait_for_timeout(1000)
 
@@ -164,14 +165,14 @@ def main():
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
             except Exception as e:
-                msg = f"執行錯誤，請手動確認"
+                msg = "執行錯誤，請手動確認"
                 print(f"  -> 處理 {name} ({plate}) 時發生錯誤：{e}")
                 update_car_status(car["id"], "pending", msg)
                 manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
         browser.close()
 
-    # 總結需要人工處理的名單（方便在 GitHub Actions Log 一眼查看）
+    # 總結需要人工處理的名單
     print("\n================ 執行總結 ================")
     if manual_alert_list:
         print("以下車輛需要人工確認退車：")
