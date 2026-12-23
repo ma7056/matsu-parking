@@ -811,6 +811,13 @@
                     </span>
                     <span class="text-[11px] text-slate-400 font-medium">${escapeHtml(item.createdAt || "")} 登記</span>
                   </div>
+                  ${
+                    item.note && !isDone
+                      ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                           <span>${escapeHtml(item.note)}</span>
+                         </div>`
+                      : ""
+                  }
                 </div>
 
                 <!-- 刪除按鈕 -->
