@@ -108,7 +108,7 @@ def main():
                 # 步驟 B：檢查是否有照片
                 img_btn = page.locator("img").first
                 if img_btn.count() == 0:
-                    msg = "查無入場照片（可能已離場）"
+                    msg = "查無入場照片（可能已提早離場，或車號打錯請確認）"
                     print(f"  -> {msg}，跳過。")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
