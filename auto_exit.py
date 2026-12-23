@@ -1,11 +1,10 @@
 import datetime
 import urllib.request
-import urllib.parse
 import json
 from playwright.sync_api import sync_playwright
 
 # =========================
-# 你的 Firebase 設定（已填入）
+# 你的 Firebase 設定
 # =========================
 PROJECT_ID = "matsu-parking-6ed22"
 COLLECTION = "parking_records"
@@ -15,7 +14,8 @@ PARKING_URL = "https://parking.matsu.gov.tw/pay-temporary-parking"
 tw_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
 TODAY_KEY = tw_now.strftime("%Y-%m-%d")
 
-# 1. 用 Firebase REST API 讀取今日所有資料（不用額外裝肥大的套件）
+
+# 1. 讀取 Firebase 今日待退車清單
 def get_today_pending_cars():
     url = f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents/{COLLECTION}"
     req = urllib.request.Request(url)
@@ -38,22 +38,44 @@ def get_today_pending_cars():
             pending.append({"id": doc_id, "nickname": nickname, "plate": plate})
     return pending
 
-# 2. 更新 Firebase 狀態為 done
-def mark_car_done(doc_id):
+
+# 2. 更新 Firebase 狀態與備註（成功 / 需人工確認）
+def update_car_status(doc_id, status, note=""):
     url = (
         f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents/"
-        f"{COLLECTION}/{doc_id}?updateMask.fieldPaths=status"
+        f"{COLLECTION}/{doc_id}?updateMask.fieldPaths=status&updateMask.fieldPaths=note"
     )
-    body = json.dumps({"fields": {"status": {"stringValue": "done"}}}).encode("utf-8")
+    body = json.dumps({
+        "fields": {
+            "status": {"stringValue": status},
+            "note": {"stringValue": note}
+        }
+    }).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="PATCH")
     req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req):
-            print(f"  -> Firebase 已更新為「已完成退車」")
+            print(f"  -> Firebase 已更新：status={status}, note={note}")
     except Exception as e:
         print(f"  -> 更新 Firebase 失敗: {e}")
 
-# 3. 執行自動退車主流程
+
+# 3. 檢查是否有多台同尾號車輛
+def has_multiple_cars(page):
+    # 檢查是否有超過 1 張車輛照片（可視實際網頁結構微調）
+    imgs = page.locator("img")
+    if imgs.count() > 1:
+        return True
+
+    # 檢查截圖中的輪播右箭頭「>」按鈕是否存在且可點擊
+    next_arrow = page.locator('button:has-text(">"), button[aria-label*="next" i]').first
+    if next_arrow.count() > 0 and next_arrow.is_visible() and next_arrow.is_enabled():
+        return True
+
+    return False
+
+
+# 4. 執行自動退車主流程
 def main():
     print(f"[{tw_now.strftime('%Y-%m-%d %H:%M:%S')}] 開始執行自動退車，日期: {TODAY_KEY}")
     cars = get_today_pending_cars()
@@ -62,6 +84,7 @@ def main():
         return
 
     print(f"今日共有 {len(cars)} 台車待處理：{[c['plate'] for c in cars]}")
+    manual_alert_list = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -82,28 +105,46 @@ def main():
                 page.get_by_role("button", name="確認").click()
                 page.wait_for_timeout(2000)
 
-                # 步驟 B：點選愛車照片（找出頁面中可點擊的圖片區域）
-                # 提示：若網站更新結構，可依實際 HTML 調整選擇器
+                # 步驟 B：檢查是否有照片
                 img_btn = page.locator("img").first
                 if img_btn.count() == 0:
-                    print(f"  -> 查無 {plate} 的入場照片，跳過。")
+                    msg = "查無入場照片（可能已離場）"
+                    print(f"  -> {msg}，跳過。")
+                    update_car_status(car["id"], "pending", msg)
+                    manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
+
+                # 安全防呆：檢查是否出現多台同末四碼車輛
+                if has_multiple_cars(page):
+                    msg = "⚠️ 發現多台同末四碼車輛，請手動確認照片退車"
+                    print(f"  -> {msg}")
+                    update_car_status(car["id"], "pending", msg)
+                    manual_alert_list.append(f"{name} ({plate}) - {msg}")
+                    continue
+
+                # 只有唯一一台車，點選照片
                 img_btn.click()
                 page.wait_for_timeout(1000)
 
-                # 步驟 C：拉至最下方並點擊「下一步」
+                # 步驟 C：點擊「下一步」
                 next_btn = page.get_by_role("button", name="下一步")
                 next_btn.scroll_into_view_if_needed()
                 if not next_btn.is_enabled():
-                    print(f"  -> {plate} 的「下一步」按鈕無法點擊（可能尚未選中照片），跳過。")
+                    msg = "下一步按鈕無法點擊，請手動確認"
+                    print(f"  -> {msg}")
+                    update_car_status(car["id"], "pending", msg)
+                    manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
                 next_btn.click()
                 page.wait_for_timeout(2000)
 
-                # 步驟 D：安全防呆！確認畫面包含「0元」才點選下一步信用卡扣款
+                # 步驟 D：確認畫面顯示「0元」才繼續
                 page_text = page.inner_text("body")
                 if "0元" not in page_text and "0 元" not in page_text:
-                    print(f"  -> 安全攔截！{plate} 畫面未顯示「0元」，不自動送出。")
+                    msg = "⚠️ 未顯示 0 元，已安全攔截，請手動確認"
+                    print(f"  -> {msg}")
+                    update_car_status(car["id"], "pending", msg)
+                    manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
 
                 pay_btn = page.get_by_text("下一步,信用卡扣款")
@@ -111,18 +152,34 @@ def main():
                 pay_btn.click()
                 page.wait_for_timeout(2000)
 
-                # 步驟 E：驗證是否出現「無需繳費」
+                # 步驟 E：確認出現「無需繳費」
                 final_text = page.inner_text("body")
                 if "無需繳費" in final_text:
                     print(f"  -> 成功！{name} ({plate}) 已完成退車。")
-                    mark_car_done(car["id"])
+                    update_car_status(car["id"], "done", "自動退車成功")
                 else:
-                    print(f"  -> 結果未確認，請人工檢查 {name} ({plate})。")
+                    msg = "結果未確認，請人工檢查"
+                    print(f"  -> {msg}")
+                    update_car_status(car["id"], "pending", msg)
+                    manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
             except Exception as e:
+                msg = f"執行錯誤，請手動確認"
                 print(f"  -> 處理 {name} ({plate}) 時發生錯誤：{e}")
+                update_car_status(car["id"], "pending", msg)
+                manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
         browser.close()
+
+    # 總結需要人工處理的名單（方便在 GitHub Actions Log 一眼查看）
+    print("\n================ 執行總結 ================")
+    if manual_alert_list:
+        print("以下車輛需要人工確認退車：")
+        for item in manual_alert_list:
+            print(f"  - {item}")
+    else:
+        print("所有車輛皆已順利處理完畢！")
+
 
 if __name__ == "__main__":
     main()
