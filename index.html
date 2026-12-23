@@ -813,7 +813,11 @@
                   </div>
                   ${
                     item.note && !isDone
-                      ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                      ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold ${
+                          item.note.includes("查無")
+                            ? "bg-amber-50 border border-amber-200 text-amber-800"
+                            : "bg-rose-50 border border-rose-200 text-rose-700"
+                        }">
                            <span>${escapeHtml(item.note)}</span>
                          </div>`
                       : ""
