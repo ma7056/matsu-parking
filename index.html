@@ -83,7 +83,7 @@
             連江縣匹克球委員會樂活體育館臨停登記與退車助手
           </h1>
           <p class="text-xs sm:text-sm text-blue-100/90 mt-1">
-            打球前登記車牌末四碼，所有球友即時同步，22:00 前一鍵複製車號並開啟繳費頁
+            打球前登記車牌末四碼，所有球友即時同步，22:00 前一鍵號並開啟繳費頁
           </p>
         </div>
         <!-- 簡易運動圖示 -->
@@ -703,7 +703,7 @@
 
       if (action === "manual-pay") {
         copyToClipboard(target.plate).finally(() => {
-          showToast(`已複製車牌末四碼 [${target.plate}]！請在新開啟的繳費頁面直接貼上查詢。`);
+          showToast(`已牌末四碼 [${target.plate}]！請在新開啟的繳費頁面直接貼上查詢。`);
         });
         window.open(PARKING_PAY_URL, "_blank", "noopener,noreferrer");
       } else if (action === "toggle-status") {
@@ -840,7 +840,7 @@
                   <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
                   </svg>
-                  手動退車（複製車號並開啟線上退車系統）
+                  手動退車（複製車號並開啟退車系統）
                 </button>
 
                 <!-- 狀態切換按鈕 -->
