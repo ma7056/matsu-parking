@@ -160,7 +160,13 @@ def main():
                 pay_btn.click()
                 page.wait_for_timeout(2000)
 
-                # 步驟 E：確認出現「無需繳費」
+                # 步驟 E：明確等待「無需繳費」出現（最多等 10 秒，避免跳轉太慢誤判）
+                try:
+                    page.get_by_text("無需繳費").wait_for(state="visible", timeout=10000)
+                except Exception:
+                    print("  -> [除錯] 等待「無需繳費」逾時，目前最後頁面文字如下：")
+                    print(page.inner_text("body")[:300])
+
                 final_text = page.inner_text("body")
                 if "無需繳費" in final_text:
                     print(f"  -> 成功！{name} ({plate}) 已完成退車。")
@@ -168,14 +174,9 @@ def main():
                 else:
                     msg = "結果未確認，請人工檢查"
                     print(f"  -> {msg}")
+                    print(f"  -> [除錯] 實際讀到的最後頁面內容：{final_text[:300]}")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
-
-            except Exception as e:
-                msg = "執行錯誤，請手動確認"
-                print(f"  -> 處理 {name} ({plate}) 時發生錯誤：{e}")
-                update_car_status(car["id"], "pending", msg)
-                manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
         browser.close()
 
