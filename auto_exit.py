@@ -60,7 +60,7 @@ def update_car_status(doc_id, status, note=""):
         print(f"  -> 更新 Firebase 失敗: {e}")
 
 
-# 3. 檢查是否有多台同尾號車輛（改為只檢查輪播右箭頭，不誤算網頁圖示）
+# 3. 檢查是否有多台同尾號車輛（只檢查輪播右箭頭）
 def has_multiple_cars(page):
     next_arrow = page.locator('button:has-text(">"), button[aria-label*="next" i]').first
     if next_arrow.count() > 0 and next_arrow.is_visible() and next_arrow.is_enabled():
@@ -98,7 +98,7 @@ def main():
                 page.get_by_role("button", name="確認").click()
                 page.wait_for_timeout(2000)
 
-                # ★ 修正重點：最優先檢查是否出現「查無相關資訊」
+                # 優先檢查是否出現「查無相關資訊」
                 page_text_after_search = page.inner_text("body")
                 if "查無相關資訊" in page_text_after_search:
                     msg = "查無入場照片（可能車號打錯或已離場）"
@@ -115,7 +115,7 @@ def main():
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
 
-                # 步驟 B：點選愛車照片（找出頁面中可點擊的車輛圖片區域）
+                # 步驟 B：點選愛車照片
                 img_btn = page.locator("img").first
                 if img_btn.count() == 0:
                     msg = "查無入場照片（可能車號打錯或已離場）"
@@ -137,9 +137,8 @@ def main():
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
                 next_btn.click()
-                page.wait_for_timeout(2000)
 
-                # 步驟 D：明確等待「應繳金額」載入完成（最多等 10 秒，避免網路延遲誤判）
+                # 步驟 D：明確等待「應繳金額」載入完成（最多等 10 秒）
                 try:
                     page.get_by_text("應繳金額").wait_for(state="visible", timeout=10000)
                 except Exception:
@@ -158,9 +157,8 @@ def main():
                 pay_btn = page.get_by_text("下一步,信用卡扣款")
                 pay_btn.scroll_into_view_if_needed()
                 pay_btn.click()
-                page.wait_for_timeout(2000)
 
-                # 步驟 E：明確等待「無需繳費」出現（最多等 10 秒，避免跳轉太慢誤判）
+                # 步驟 E：明確等待「無需繳費」出現（最多等 10 秒）
                 try:
                     page.get_by_text("無需繳費").wait_for(state="visible", timeout=10000)
                 except Exception:
@@ -177,6 +175,12 @@ def main():
                     print(f"  -> [除錯] 實際讀到的最後頁面內容：{final_text[:300]}")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
+
+            except Exception as e:
+                msg = "執行錯誤，請手動確認"
+                print(f"  -> 處理 {name} ({plate}) 時發生錯誤：{e}")
+                update_car_status(car["id"], "pending", msg)
+                manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
         browser.close()
 
