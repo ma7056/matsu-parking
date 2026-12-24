@@ -2,9 +2,9 @@ name: 馬祖停車場自動退車
 
 on:
   schedule:
-    # GitHub 使用 UTC 時間，台灣時間 21:50 = UTC 13:50
+    # GitHub 使用 UTC 時間，台灣時間 21:52 = UTC 13:52
     - cron: '52 13 * * *'
-  # 允許在 GitHub 網頁上手動按按鈕測試
+  # 允許在 GitHub 網頁或透過一鍵按鈕手動觸發
   workflow_dispatch:
 
 jobs:
