@@ -139,11 +139,18 @@ def main():
                 next_btn.click()
                 page.wait_for_timeout(2000)
 
-                # 步驟 D：確認畫面顯示「0元」才繼續
+                # 步驟 D：明確等待「應繳金額」載入完成（最多等 10 秒，避免網路延遲誤判）
+                try:
+                    page.get_by_text("應繳金額").wait_for(state="visible", timeout=10000)
+                except Exception:
+                    print("  -> [除錯] 等待「應繳金額」逾時，目前頁面文字如下：")
+                    print(page.inner_text("body")[:300])
+
                 page_text = page.inner_text("body")
                 if "0元" not in page_text and "0 元" not in page_text:
                     msg = "⚠️ 未顯示 0 元，已安全攔截，請手動確認"
                     print(f"  -> {msg}")
+                    print(f"  -> [除錯] 實際讀到的頁面內容：{page_text[:300]}")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
