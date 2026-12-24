@@ -185,8 +185,12 @@ def main():
 
                 final_text = page.inner_text("body")
                 if "無需繳費" in final_text:
-                    print(f"  -> 成功！{name} ({plate}) 已完成退車。")
-                    update_car_status(car["id"], "done", "自動退車成功")
+                    done_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+                    done_time = done_now.strftime("%H:%M")
+                    deadline_time = (done_now + datetime.timedelta(minutes=15)).strftime("%H:%M")
+                    msg = f"已於 {done_time} 退車（請於 {deadline_time} 前離場）"
+                    print(f"  -> 成功！{name} ({plate}) {msg}")
+                    update_car_status(car["id"], "done", msg)
                 else:
                     msg = "結果未確認，請人工檢查"
                     print(f"  -> {msg}")
