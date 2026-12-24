@@ -142,7 +142,7 @@
           <span class="w-1.5 h-5 bg-amber-500 rounded-full"></span>
           常用球友一鍵登記
         </h2>
-        <span class="text-[11px] text-slate-400 font-medium">點一下直接加入今日清單</span>
+        <span class="text-[11px] text-slate-400 font-medium">點一下登記｜長按 3 秒移除</span>
       </div>
 
       <!-- 常用球友按鈕容器 -->
@@ -687,14 +687,32 @@
     );
 
     // =========================
-    // 常用球友點擊事件（一鍵登記 / 刪除）
+    // 常用球友事件（短按一鍵登記 / 長按 3 秒移除）
     // =========================
-    favoritesList.addEventListener("click", async (e) => {
-      const delBtn = e.target.closest("button[data-fav-action='delete']");
-      if (delBtn) {
-        const favId = delBtn.dataset.id;
-        const fav = favorites.find((f) => f.id === favId);
-        if (!fav) return;
+    let longPressTimer = null;
+    let isLongPressTriggered = false;
+
+    function cancelLongPress() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    }
+
+    favoritesList.addEventListener("pointerdown", (e) => {
+      const btn = e.target.closest("button[data-fav-action='add']");
+      if (!btn) return;
+
+      isLongPressTriggered = false;
+      const favId = btn.dataset.id;
+      const fav = favorites.find((f) => f.id === favId);
+      if (!fav) return;
+
+      longPressTimer = setTimeout(() => {
+        isLongPressTriggered = true;
+        // 支援震動的手機給予微震動回饋
+        if (navigator.vibrate) navigator.vibrate(50);
+
         openConfirmModal(
           "確定要移除常用球友嗎？",
           `確定將「${fav.nickname}（${fav.plate}）」從常用球友名單中移除嗎？`,
@@ -708,6 +726,18 @@
             }
           }
         );
+      }, 3000); // 長按 3000 毫秒（3 秒）
+    });
+
+    favoritesList.addEventListener("pointerup", cancelLongPress);
+    favoritesList.addEventListener("pointerleave", cancelLongPress);
+    favoritesList.addEventListener("pointercancel", cancelLongPress);
+
+    favoritesList.addEventListener("click", async (e) => {
+      // 如果剛剛已經觸發長按刪除，就擋掉短按「加入清單」的動作
+      if (isLongPressTriggered) {
+        isLongPressTriggered = false;
+        e.preventDefault();
         return;
       }
 
@@ -959,39 +989,25 @@
         .map((fav) => {
           const isRegistered = todayPlates.has(fav.plate);
           return `
-            <div class="inline-flex items-center rounded-2xl border transition ${
-              isRegistered
-                ? "bg-slate-100 border-slate-200 text-slate-400"
-                : "bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100"
-            }">
-              <button
-                type="button"
-                data-fav-action="add"
-                data-id="${escapeHtml(fav.id)}"
-                ${isRegistered ? "disabled" : ""}
-                class="tap-bounce inline-flex items-center gap-1.5 pl-3.5 pr-2 py-2 text-xs sm:text-sm font-bold cursor-pointer disabled:cursor-default"
-              >
-                ${
-                  isRegistered
-                    ? `<svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>`
-                    : `<span class="text-amber-500">+</span>`
-                }
-                <span>${escapeHtml(fav.nickname)}</span>
-                <span class="font-mono text-[11px] opacity-80">${escapeHtml(fav.plate)}</span>
-              </button>
-              <button
-                type="button"
-                data-fav-action="delete"
-                data-id="${escapeHtml(fav.id)}"
-                title="移除 ${escapeHtml(fav.nickname)}"
-                aria-label="移除 ${escapeHtml(fav.nickname)}"
-                class="pr-2.5 pl-1 py-2 text-slate-400 hover:text-rose-600 transition cursor-pointer"
-              >
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
-                </svg>
-              </button>
-            </div>
+            <button
+              type="button"
+              data-fav-action="add"
+              data-id="${escapeHtml(fav.id)}"
+              oncontextmenu="return false;"
+              class="tap-bounce select-none inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-bold transition cursor-pointer ${
+                isRegistered
+                  ? "bg-slate-100 border-slate-200 text-slate-400"
+                  : "bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100"
+              }"
+            >
+              ${
+                isRegistered
+                  ? `<svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>`
+                  : `<span class="text-amber-500">+</span>`
+              }
+              <span>${escapeHtml(fav.nickname)}</span>
+              <span class="font-mono text-[11px] opacity-80">${escapeHtml(fav.plate)}</span>
+            </button>
           `;
         })
         .join("");
