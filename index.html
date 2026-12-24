@@ -83,7 +83,7 @@
             連江縣匹克球委員會樂活體育館臨停登記與退車助手
           </h1>
           <p class="text-xs sm:text-sm text-blue-100/90 mt-1">
-            打球前登記車牌末四碼，所有球友即時同步，22:00 前一鍵號並開啟繳費頁
+            打球前登記車牌末四碼，所有球友即時同步，22:00 前一鍵複製並開啟繳費頁
           </p>
         </div>
         <!-- 簡易運動圖示 -->
@@ -205,16 +205,16 @@
           今日退車清單
         </h2>
         <!-- 一鍵自動退車按鈕 -->
-      <button
-        type="button"
-        id="triggerAutoExitBtn"
-        class="tap-bounce w-full mb-4 py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition cursor-pointer"
-      >
-        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-        </svg>
-        立即幫大家自動退車（待退車清單）
-      </button>
+        <button
+          type="button"
+          id="triggerAutoExitBtn"
+          class="tap-bounce w-full mb-4 py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 flex items-center justify-center gap-2 transition cursor-pointer"
+        >
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+          </svg>
+          立即幫大家自動退車（待退車清單）
+        </button>
         <!-- 篩選頁籤 -->
         <div class="inline-flex bg-slate-100 p-1 rounded-2xl self-start sm:self-auto" role="tablist" aria-label="篩選退車狀態">
           <button type="button" data-filter="all" class="filter-tab px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer bg-white text-brand-800 shadow-sm">
@@ -312,7 +312,7 @@
           取消
         </button>
         <button type="button" id="confirmOkBtn" class="tap-bounce py-2.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition cursor-pointer">
-          確定清空
+          確定
         </button>
       </div>
     </div>
@@ -346,6 +346,7 @@
       appId: "1:484507408673:web:932133837f5dd1d6394660",
       measurementId: "G-75K6KCP1K8"
     };
+
     // =========================
     // 呼叫 Google Apps Script 觸發 GitHub Actions
     // =========================
@@ -387,6 +388,7 @@
         }
       );
     });
+
     // 初始化 Firebase 與 Firestore
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
@@ -673,6 +675,7 @@
           nickname,
           plate,
           status: "pending",
+          note: "",
           createdAt: new Date().toLocaleTimeString("zh-TW", {
             hour: "2-digit",
             minute: "2-digit",
@@ -753,13 +756,24 @@
 
       if (action === "manual-pay") {
         copyToClipboard(target.plate).finally(() => {
-          showToast(`已牌末四碼 [${target.plate}]！請在新開啟的繳費頁面直接貼上查詢。`);
+          showToast(`已複製車牌末四碼 [${target.plate}]！請在新開啟的繳費頁面直接貼上查詢。`);
         });
         window.open(PARKING_PAY_URL, "_blank", "noopener,noreferrer");
       } else if (action === "toggle-status") {
         const nextStatus = target.status === "done" ? "pending" : "done";
+        let noteText = "";
+        if (nextStatus === "done") {
+          const now = new Date();
+          const doneTime = now.toTimeString().slice(0, 5);
+          const deadlineDate = new Date(now.getTime() + 15 * 60000);
+          const deadlineTime = deadlineDate.toTimeString().slice(0, 5);
+          noteText = `已於 ${doneTime} 退車（請於 ${deadlineTime} 前離場）`;
+        }
         try {
-          await updateDoc(doc(db, COLLECTION_NAME, id), { status: nextStatus });
+          await updateDoc(doc(db, COLLECTION_NAME, id), {
+            status: nextStatus,
+            note: noteText
+          });
           showToast(
             nextStatus === "done"
               ? `太棒了！已將「${target.nickname}」標記為已完成退車。`
@@ -862,9 +876,11 @@
                     <span class="text-[11px] text-slate-400 font-medium">${escapeHtml(item.createdAt || "")} 登記</span>
                   </div>
                   ${
-                    item.note && !isDone
+                    item.note
                       ? `<div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold ${
-                          item.note.includes("查無")
+                          isDone
+                            ? "bg-emerald-100 border border-emerald-200 text-emerald-800"
+                            : item.note.includes("查無")
                             ? "bg-amber-50 border border-amber-200 text-amber-800"
                             : "bg-rose-50 border border-rose-200 text-rose-700"
                         }">
