@@ -10,7 +10,6 @@ PROJECT_ID = "matsu-parking-6ed22"
 COLLECTION = "parking_records"
 PARKING_URL = "https://parking.matsu.gov.tw/pay-temporary-parking"
 
-# 取得台灣時間今天的日期 (YYYY-MM-DD)
 tw_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
 TODAY_KEY = tw_now.strftime("%Y-%m-%d")
 
@@ -39,8 +38,21 @@ def get_today_pending_cars():
     return pending
 
 
-# 2. 更新 Firebase 狀態與備註
+# 2. 更新 Firebase 狀態與備註（含防覆蓋檢查！）
 def update_car_status(doc_id, status, note=""):
+    # 若要寫回 pending（警告訊息），先檢查是否已被球友手動標記為 done
+    if status == "pending":
+        check_url = f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents/{COLLECTION}/{doc_id}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(check_url)) as resp:
+                current_data = json.loads(resp.read().decode("utf-8"))
+                current_status = current_data.get("fields", {}).get("status", {}).get("stringValue", "")
+                if current_status == "done":
+                    print("  -> [防呆] 此車已被手動標記為「已完成退車」，不覆蓋狀態。")
+                    return
+        except Exception:
+            pass
+
     url = (
         f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents/"
         f"{COLLECTION}/{doc_id}?updateMask.fieldPaths=status&updateMask.fieldPaths=note"
@@ -60,7 +72,7 @@ def update_car_status(doc_id, status, note=""):
         print(f"  -> 更新 Firebase 失敗: {e}")
 
 
-# 3. 檢查是否有多台同尾號車輛（只檢查輪播右箭頭）
+# 3. 檢查是否有多台同尾號車輛
 def has_multiple_cars(page):
     next_arrow = page.locator('button:has-text(">"), button[aria-label*="next" i]').first
     if next_arrow.count() > 0 and next_arrow.is_visible() and next_arrow.is_enabled():
@@ -96,7 +108,7 @@ def main():
                 # 步驟 A：輸入車牌號碼並點擊「確認」
                 page.locator('input[placeholder*="輸入車牌號碼"], input[type="text"]').first.fill(plate)
                 page.get_by_role("button", name="確認").click()
-                page.wait_for_timeout(2000)
+                page.wait_for_timeout(2500)
 
                 # 優先檢查是否出現「查無相關資訊」
                 page_text_after_search = page.inner_text("body")
@@ -115,17 +127,22 @@ def main():
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
 
-                # 步驟 B：點選愛車照片
-                img_btn = page.locator("img").first
-                if img_btn.count() == 0:
+                # ★ 步驟 B（修正重點）：直接點擊包含車牌末四碼或「停車場」字樣的愛車區塊，不再誤點 Logo！
+                car_card = page.get_by_text(plate).first
+                if car_card.count() == 0:
+                    car_card = page.get_by_text("停車場").first
+
+                if car_card.count() == 0:
                     msg = "查無入場照片（可能車號打錯或已離場）"
                     print(f"  -> {msg}，跳過。")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
 
-                img_btn.click()
-                page.wait_for_timeout(1000)
+                car_card.scroll_into_view_if_needed()
+                car_card.click()
+                print(f"  -> 已點選愛車區塊 ({plate})")
+                page.wait_for_timeout(1200)
 
                 # 步驟 C：點擊「下一步」
                 next_btn = page.get_by_role("button", name="下一步")
@@ -137,6 +154,7 @@ def main():
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
                 next_btn.click()
+                print("  -> 已點擊「下一步」")
 
                 # 步驟 D：明確等待「應繳金額」載入完成（最多等 10 秒）
                 try:
@@ -149,7 +167,6 @@ def main():
                 if "0元" not in page_text and "0 元" not in page_text:
                     msg = "⚠️ 未顯示 0 元，已安全攔截，請手動確認"
                     print(f"  -> {msg}")
-                    print(f"  -> [除錯] 實際讀到的頁面內容：{page_text[:300]}")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
                     continue
@@ -157,6 +174,7 @@ def main():
                 pay_btn = page.get_by_text("下一步,信用卡扣款")
                 pay_btn.scroll_into_view_if_needed()
                 pay_btn.click()
+                print("  -> 已點擊「下一步,信用卡扣款」")
 
                 # 步驟 E：明確等待「無需繳費」出現（最多等 10 秒）
                 try:
@@ -172,7 +190,6 @@ def main():
                 else:
                     msg = "結果未確認，請人工檢查"
                     print(f"  -> {msg}")
-                    print(f"  -> [除錯] 實際讀到的最後頁面內容：{final_text[:300]}")
                     update_car_status(car["id"], "pending", msg)
                     manual_alert_list.append(f"{name} ({plate}) - {msg}")
 
@@ -184,7 +201,6 @@ def main():
 
         browser.close()
 
-    # 總結需要人工處理的名單
     print("\n================ 執行總結 ================")
     if manual_alert_list:
         print("以下車輛需要人工確認退車：")
