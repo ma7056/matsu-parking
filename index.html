@@ -135,11 +135,30 @@
       </div>
     </header>
 
-    <!-- 2. 新增球友登記表單 -->
+    <!-- 2. 常用球友一鍵登記區 -->
+    <section class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 mb-5">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-1.5 h-5 bg-amber-500 rounded-full"></span>
+          常用球友一鍵登記
+        </h2>
+        <span class="text-[11px] text-slate-400 font-medium">點一下直接加入今日清單</span>
+      </div>
+
+      <!-- 常用球友按鈕容器 -->
+      <div id="favoritesList" class="flex flex-wrap gap-2"></div>
+
+      <!-- 空狀態 -->
+      <div id="favoritesEmpty" class="py-4 px-3 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+        目前還沒有常用球友。在下方登記時勾選「同時儲存到常用球友」，以後就能一鍵點選登記囉！
+      </div>
+    </section>
+
+    <!-- 3. 臨時球友登記表單 -->
     <section class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 mb-5">
       <h2 class="text-base font-bold text-slate-800 flex items-center gap-2 mb-3.5">
         <span class="w-1.5 h-5 bg-emerald-500 rounded-full"></span>
-        新增今日停車球友
+        新增今日停車球友（臨時／手動輸入）
       </h2>
 
       <form id="registerForm" class="space-y-3" novalidate>
@@ -175,6 +194,18 @@
           </div>
         </div>
 
+        <!-- 同時儲存到常用球友 -->
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none pt-0.5">
+          <input
+            type="checkbox"
+            id="saveToFavoriteCheckbox"
+            class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+          />
+          <span class="text-xs sm:text-sm font-medium text-slate-600">
+            同時儲存到上方「常用球友」名單（雲端同步共用）
+          </span>
+        </label>
+
         <!-- 表單錯誤訊息 -->
         <p id="formError" class="text-xs font-semibold text-rose-600 hidden flex items-center gap-1 pt-0.5">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -197,7 +228,7 @@
       </form>
     </section>
 
-    <!-- 3. 今日退車清單 -->
+    <!-- 4. 今日退車清單 -->
     <section class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200/80 mb-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
@@ -240,11 +271,11 @@
           </svg>
         </div>
         <p id="emptyStateText" class="text-sm font-semibold text-slate-500">目前還沒有登記的球友喔</p>
-        <p class="text-xs text-slate-400 mt-1">在上方輸入暱稱與車牌末四碼即可快速加入</p>
+        <p class="text-xs text-slate-400 mt-1">點選上方常用球友，或輸入暱稱與車牌末四碼即可快速加入</p>
       </div>
     </section>
 
-    <!-- 4. 貼心說明區塊與清空按鈕 -->
+    <!-- 5. 貼心說明區塊與清空按鈕 -->
     <section class="bg-white/90 rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-3">
       <!-- 可收合說明 -->
       <details class="group">
@@ -393,6 +424,7 @@
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
     const COLLECTION_NAME = "parking_records";
+    const FAVORITES_COLLECTION = "favorite_players";
 
     // =========================
     // 常數與日期
@@ -417,6 +449,7 @@
 
     // 應用程式狀態
     let items = [];
+    let favorites = [];
     let currentFilter = "all"; // 'all' | 'pending' | 'done'
     let toastTimer = null;
     let pendingConfirmAction = null;
@@ -441,9 +474,13 @@
     const tabCountPending = document.getElementById("tabCountPending");
     const tabCountDone = document.getElementById("tabCountDone");
 
+    const favoritesList = document.getElementById("favoritesList");
+    const favoritesEmpty = document.getElementById("favoritesEmpty");
+
     const registerForm = document.getElementById("registerForm");
     const nicknameInput = document.getElementById("nicknameInput");
     const plateInput = document.getElementById("plateInput");
+    const saveToFavoriteCheckbox = document.getElementById("saveToFavoriteCheckbox");
     const submitBtn = document.getElementById("submitBtn");
     const formError = document.getElementById("formError");
     const formErrorText = document.getElementById("formErrorText");
@@ -603,7 +640,7 @@
     });
 
     // =========================
-    // 監聽 Firestore 當日資料（即時同步）
+    // 監聽 Firestore 當日資料與常用球友（即時同步）
     // =========================
     const todayQuery = query(
       collection(db, COLLECTION_NAME),
@@ -622,6 +659,7 @@
         items = list;
         setSyncStatus("online", "即時雲端同步中");
         render();
+        renderFavorites();
       },
       (error) => {
         console.error("Firestore 同步錯誤：", error);
@@ -629,6 +667,87 @@
         showToast("無法讀取雲端資料，請確認 Firebase Firestore 已啟用且處於測試模式。");
       }
     );
+
+    // 監聽常用球友清單
+    onSnapshot(
+      collection(db, FAVORITES_COLLECTION),
+      (snapshot) => {
+        const list = [];
+        snapshot.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...docSnap.data() });
+        });
+        // 依建立時間由舊到新排序
+        list.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+        favorites = list;
+        renderFavorites();
+      },
+      (error) => {
+        console.error("常用球友同步錯誤：", error);
+      }
+    );
+
+    // =========================
+    // 常用球友點擊事件（一鍵登記 / 刪除）
+    // =========================
+    favoritesList.addEventListener("click", async (e) => {
+      const delBtn = e.target.closest("button[data-fav-action='delete']");
+      if (delBtn) {
+        const favId = delBtn.dataset.id;
+        const fav = favorites.find((f) => f.id === favId);
+        if (!fav) return;
+        openConfirmModal(
+          "確定要移除常用球友嗎？",
+          `確定將「${fav.nickname}（${fav.plate}）」從常用球友名單中移除嗎？`,
+          async () => {
+            try {
+              await deleteDoc(doc(db, FAVORITES_COLLECTION, favId));
+              showToast(`已從常用名單移除「${fav.nickname}」。`);
+            } catch (err) {
+              console.error("移除常用球友失敗：", err);
+              showToast("移除失敗，請檢查網路連線。");
+            }
+          }
+        );
+        return;
+      }
+
+      const addBtn = e.target.closest("button[data-fav-action='add']");
+      if (!addBtn) return;
+
+      const favId = addBtn.dataset.id;
+      const fav = favorites.find((f) => f.id === favId);
+      if (!fav) return;
+
+      // 防呆：檢查今日是否已經登記過同車號
+      const alreadyExists = items.some((i) => i.plate === fav.plate);
+      if (alreadyExists) {
+        showToast(`「${fav.nickname}（${fav.plate}）」今天已經在清單裡囉！`);
+        return;
+      }
+
+      addBtn.disabled = true;
+      try {
+        await addDoc(collection(db, COLLECTION_NAME), {
+          date: TODAY_KEY,
+          nickname: fav.nickname,
+          plate: fav.plate,
+          status: "pending",
+          note: "",
+          createdAt: new Date().toLocaleTimeString("zh-TW", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+          }),
+          timestamp: Date.now()
+        });
+        showToast(`⚡ 已一鍵幫「${fav.nickname}（${fav.plate}）」完成今日登記！`);
+      } catch (err) {
+        console.error("快速登記失敗：", err);
+        showToast("快速登記失敗，請檢查網路連線。");
+      } finally {
+        addBtn.disabled = false;
+      }
+    });
 
     // =========================
     // 表單驗證與新增至 Firestore
@@ -656,6 +775,7 @@
       e.preventDefault();
       const nickname = nicknameInput.value.trim();
       const plate = plateInput.value.replace(/\D/g, "").trim();
+      const saveToFavorite = saveToFavoriteCheckbox.checked;
 
       if (!nickname) {
         showFormError("請輸入球友暱稱");
@@ -684,10 +804,26 @@
           timestamp: Date.now()
         });
 
+        let favMsg = "";
+        if (saveToFavorite) {
+          const dupFav = favorites.some((f) => f.plate === plate);
+          if (!dupFav) {
+            await addDoc(collection(db, FAVORITES_COLLECTION), {
+              nickname,
+              plate,
+              timestamp: Date.now()
+            });
+            favMsg = "，並已存至常用球友";
+          } else {
+            favMsg = "（此車號已在常用名單中）";
+          }
+        }
+
         nicknameInput.value = "";
         plateInput.value = "";
+        saveToFavoriteCheckbox.checked = false;
         hideFormError();
-        showToast(`已將「${nickname}（${plate}）」同步至雲端清單！`);
+        showToast(`已將「${nickname}（${plate}）」同步至雲端清單${favMsg}！`);
       } catch (err) {
         console.error("新增失敗：", err);
         showToast("新增失敗，請檢查網路或 Firebase 安全規則。");
@@ -804,6 +940,61 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    // =========================
+    // 常用球友渲染
+    // =========================
+    function renderFavorites() {
+      if (favorites.length === 0) {
+        favoritesList.innerHTML = "";
+        favoritesEmpty.classList.remove("hidden");
+        return;
+      }
+
+      favoritesEmpty.classList.add("hidden");
+      const todayPlates = new Set(items.map((i) => i.plate));
+
+      favoritesList.innerHTML = favorites
+        .map((fav) => {
+          const isRegistered = todayPlates.has(fav.plate);
+          return `
+            <div class="inline-flex items-center rounded-2xl border transition ${
+              isRegistered
+                ? "bg-slate-100 border-slate-200 text-slate-400"
+                : "bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100"
+            }">
+              <button
+                type="button"
+                data-fav-action="add"
+                data-id="${escapeHtml(fav.id)}"
+                ${isRegistered ? "disabled" : ""}
+                class="tap-bounce inline-flex items-center gap-1.5 pl-3.5 pr-2 py-2 text-xs sm:text-sm font-bold cursor-pointer disabled:cursor-default"
+              >
+                ${
+                  isRegistered
+                    ? `<svg class="w-3.5 h-3.5 text-emerald-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>`
+                    : `<span class="text-amber-500">+</span>`
+                }
+                <span>${escapeHtml(fav.nickname)}</span>
+                <span class="font-mono text-[11px] opacity-80">${escapeHtml(fav.plate)}</span>
+              </button>
+              <button
+                type="button"
+                data-fav-action="delete"
+                data-id="${escapeHtml(fav.id)}"
+                title="移除 ${escapeHtml(fav.nickname)}"
+                aria-label="移除 ${escapeHtml(fav.nickname)}"
+                class="pr-2.5 pl-1 py-2 text-slate-400 hover:text-rose-600 transition cursor-pointer"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+              </button>
+            </div>
+          `;
+        })
+        .join("");
     }
 
     // =========================
@@ -951,6 +1142,7 @@
     // 初始化
     todayDateLabel.textContent = getFormattedDate();
     render();
+    renderFavorites();
     updateCountdown();
     setInterval(updateCountdown, 1000);
   </script>
