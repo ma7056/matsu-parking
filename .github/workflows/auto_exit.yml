@@ -4,6 +4,11 @@ on:
   # 保留這行，讓網頁一鍵按鈕與 cron-job.org 都能觸發
   workflow_dispatch:
 
+# ★ 新增這 3 行：防止同一時間重複執行多次
+concurrency:
+  group: matsu-parking-auto-exit
+  cancel-in-progress: false
+  
 jobs:
   run-auto-exit:
     runs-on: ubuntu-latest
