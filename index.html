@@ -379,12 +379,47 @@
     };
 
     // =========================
-    // 呼叫 Google Apps Script 觸發 GitHub Actions
+    // 呼叫 Google Apps Script 觸發 GitHub Actions（含防連點鎖與 60 秒冷卻）
     // =========================
     const GAS_TRIGGER_URL = "https://script.google.com/macros/s/AKfycbw-jwBYf2ihb2_utryHpKCeV6nwM3lNe2vdQv9FMjsqKxMhk_SYXFdcKKinHMm5G2Cx/exec";
     const triggerAutoExitBtn = document.getElementById("triggerAutoExitBtn");
+    const defaultTriggerBtnHtml = `
+      <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+      </svg>
+      立即幫大家自動退車（待退車清單）`;
+
+    let isTriggering = false;        // 即時防連點鎖
+    let cooldownSeconds = 0;         // 冷卻秒數
+    let cooldownTimer = null;
+
+    function startTriggerCooldown(seconds = 60) {
+      cooldownSeconds = seconds;
+      triggerAutoExitBtn.disabled = true;
+      if (cooldownTimer) clearInterval(cooldownTimer);
+
+      triggerAutoExitBtn.textContent = `已啟動，請等待雲端處理（${cooldownSeconds}s）`;
+      cooldownTimer = setInterval(() => {
+        cooldownSeconds -= 1;
+        if (cooldownSeconds <= 0) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+          isTriggering = false;
+          triggerAutoExitBtn.disabled = false;
+          triggerAutoExitBtn.innerHTML = defaultTriggerBtnHtml;
+        } else {
+          triggerAutoExitBtn.textContent = `已啟動，請等待雲端處理（${cooldownSeconds}s）`;
+        }
+      }, 1000);
+    }
 
     triggerAutoExitBtn.addEventListener("click", () => {
+      // 防呆：如果正在執行或冷卻中，直接擋掉不跳視窗
+      if (isTriggering || cooldownSeconds > 0) {
+        showToast("自動退車已在執行中，請稍候再試。");
+        return;
+      }
+
       const pendingCount = items.filter((i) => i.status === "pending").length;
       if (pendingCount === 0) {
         showToast("目前沒有待退車的車輛喔！");
@@ -395,26 +430,32 @@
         "確定要立即執行自動退車嗎？",
         `系統將啟動雲端腳本，自動處理今日 ${pendingCount} 台「待退車」的車輛（約需 30～60 秒）。`,
         async () => {
+          // 再次確認鎖定，防止確認視窗連點
+          if (isTriggering || cooldownSeconds > 0) return;
+          isTriggering = true;
           triggerAutoExitBtn.disabled = true;
           triggerAutoExitBtn.textContent = "正在啟動自動退車腳本...";
+
           try {
-            const resp = await fetch(GAS_TRIGGER_URL);
+            // 加上 cache: "no-store" 避免瀏覽器快取干擾
+            const resp = await fetch(GAS_TRIGGER_URL, {
+              method: "GET",
+              cache: "no-store"
+            });
             const result = await resp.json();
             if (result.ok) {
               showToast("🚀 已啟動自動退車！請稍候約 30～60 秒，清單會自動更新。");
+              startTriggerCooldown(60); // 成功後進入 60 秒冷卻
             } else {
               showToast("啟動失敗：" + (result.message || "請稍後再試"));
+              isTriggering = false;
+              triggerAutoExitBtn.disabled = false;
+              triggerAutoExitBtn.innerHTML = defaultTriggerBtnHtml;
             }
           } catch (err) {
             console.error("觸發失敗：", err);
-            showToast("連線失敗，請檢查網路或 GAS 網址。");
-          } finally {
-            triggerAutoExitBtn.disabled = false;
-            triggerAutoExitBtn.innerHTML = `
-              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-              </svg>
-              立即幫大家自動退車（待退車清單）`;
+            showToast("請求已送出或連線逾時，請先觀察 30 秒看清單是否更新。");
+            startTriggerCooldown(30); // 即使網路抖動也先冷卻 30 秒，避免狂按
           }
         }
       );
